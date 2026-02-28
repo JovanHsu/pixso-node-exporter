@@ -1,0 +1,9 @@
+{
+  "name": "Node Exporter",
+  "id": "node-exporter",
+  "editorType": ["pixso", "dev"],
+  "api": "1.0.0",
+  "main": "main.js",
+  "ui": "ui.html",
+  "icon": "icon.png"
+}

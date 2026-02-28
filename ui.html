@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 12px; font-size: 13px; color: #333; }
+  h3 { font-size: 15px; margin-bottom: 10px; }
+  .btn-group { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  button { padding: 6px 12px; border: 1px solid #ddd; border-radius: 4px; background: #fff; cursor: pointer; font-size: 12px; transition: all 0.2s; }
+  button:hover { background: #f0f0f0; }
+  button:active { background: #e0e0e0; transform: scale(0.96); }
+  button.primary { background: #4a6cf7; color: #fff; border-color: #4a6cf7; }
+  button.primary:hover { background: #3b5de7; }
+  button.primary:active { background: #2d4fd9; transform: scale(0.96); }
+  button.loading { opacity: 0.6; pointer-events: none; }
+  .search-bar { display: flex; gap: 6px; margin-bottom: 10px; }
+  .search-bar input { flex: 1; padding: 6px 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 12px; }
+  #status { padding: 8px; background: #f5f5f5; border-radius: 4px; margin-bottom: 6px; font-size: 12px; color: #666; min-height: 32px; }
+  .progress-wrap { height: 4px; background: #eee; border-radius: 2px; margin-bottom: 10px; overflow: hidden; }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #4a6cf7, #7b93fa); border-radius: 2px; transition: width 0.3s; }
+  .progress-bar.indeterminate { width: 30%; animation: indeterminate 1.2s ease-in-out infinite; }
+  @keyframes indeterminate {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(430%); }
+  }
+  .progress-bar.done { width: 100%; background: #34c759; }
+  #output { width: 100%; height: 340px; border: 1px solid #ddd; border-radius: 4px; padding: 8px; font-family: monospace; font-size: 11px; resize: vertical; }
+</style>
+</head>
+<body>
+  <h3>Node Exporter</h3>
+
+  <div class="btn-group">
+    <button class="primary" id="btnSelection">导出选中节点</button>
+    <button id="btnSelectionTree">导出选中(树形)</button>
+    <button id="btnPage">导出当前页面</button>
+    <button id="btnProbe">探测选中节点属性</button>
+  </div>
+
+  <div class="search-bar">
+    <input type="text" id="searchInput" placeholder="搜索文本内容（如 u0005、p0001）">
+    <button class="primary" id="btnSearch">搜索</button>
+  </div>
+
+  <div id="status">就绪</div>
+  <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+
+  <div class="btn-group">
+    <button id="btnCopy">复制结果</button>
+    <button id="btnDownload">下载 JSON</button>
+  </div>
+
+  <textarea id="output" readonly placeholder="导出结果将显示在这里..."></textarea>
+
+  <script>
+    let lastResult = null;
+    let activeBtn = null;
+
+    function send(msg) {
+      parent.postMessage({ pluginMessage: msg }, '*');
+    }
+
+    function setStatus(text) {
+      document.getElementById('status').textContent = text;
+    }
+
+    function startLoading(btn) {
+      if (activeBtn) activeBtn.classList.remove('loading');
+      activeBtn = btn;
+      btn.classList.add('loading');
+      const bar = document.getElementById('progressBar');
+      bar.className = 'progress-bar indeterminate';
+    }
+
+    function stopLoading() {
+      if (activeBtn) {
+        activeBtn.classList.remove('loading');
+        activeBtn = null;
+      }
+      const bar = document.getElementById('progressBar');
+      bar.className = 'progress-bar done';
+      setTimeout(() => { bar.className = 'progress-bar'; bar.style.width = '0%'; }, 1500);
+    }
+
+    document.getElementById('btnSelection').onclick = function() {
+      setStatus('正在导出选中节点...');
+      startLoading(this);
+      send({ type: 'export-selection' });
+    };
+
+    document.getElementById('btnSelectionTree').onclick = function() {
+      setStatus('正在导出选中节点(树形)...');
+      startLoading(this);
+      send({ type: 'export-selection-tree' });
+    };
+
+    document.getElementById('btnPage').onclick = function() {
+      setStatus('正在导出当前页面所有节点...');
+      startLoading(this);
+      send({ type: 'export-current-page' });
+    };
+
+    document.getElementById('btnProbe').onclick = function() {
+      setStatus('正在探测选中节点属性...');
+      startLoading(this);
+      send({ type: 'probe-node-props' });
+    };
+
+    document.getElementById('btnSearch').onclick = function() {
+      const keyword = document.getElementById('searchInput').value.trim();
+      if (!keyword) return;
+      setStatus('正在搜索: ' + keyword);
+      startLoading(this);
+      send({ type: 'search-text', keyword: keyword });
+    };
+
+    document.getElementById('searchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btnSearch').click();
+    });
+
+    document.getElementById('btnCopy').onclick = function() {
+      const output = document.getElementById('output');
+      if (output.value) {
+        navigator.clipboard.writeText(output.value).then(() => setStatus('已复制到剪贴板'));
+      }
+    };
+
+    document.getElementById('btnDownload').onclick = function() {
+      if (!lastResult) return;
+      const blob = new Blob([JSON.stringify(lastResult, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'pixso-nodes-' + Date.now() + '.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus('已下载 JSON 文件');
+    };
+
+    window.onmessage = (event) => {
+      const msg = event.data.pluginMessage;
+      if (!msg) return;
+
+      if (msg.type === 'export-result') {
+        lastResult = msg;
+        document.getElementById('output').value = JSON.stringify(msg, null, 2);
+        setStatus('导出完成: ' + msg.totalNodes + ' 个节点 (' + msg.pageName + ')');
+        stopLoading();
+      }
+
+      if (msg.type === 'search-result') {
+        lastResult = msg;
+        document.getElementById('output').value = JSON.stringify(msg, null, 2);
+        setStatus('搜索完成: 找到 ' + msg.totalMatches + ' 个匹配 "' + msg.keyword + '"');
+        stopLoading();
+      }
+
+      if (msg.type === 'interaction-result') {
+        lastResult = msg;
+        document.getElementById('output').value = JSON.stringify(msg, null, 2);
+        setStatus('交互导出完成: ' + msg.totalNodes + ' 个节点有交互数据 (' + msg.pageName + ')');
+        stopLoading();
+      }
+
+      if (msg.type === 'probe-result') {
+        lastResult = msg;
+        document.getElementById('output').value = JSON.stringify(msg, null, 2);
+        setStatus('属性探测完成: ' + msg.nodeName + ' (' + msg.nodeType + ')');
+        stopLoading();
+      }
+
+      if (msg.type === 'error') {
+        setStatus('错误: ' + msg.message);
+        stopLoading();
+      }
+    };
+  </script>
+</body>
+</html>
